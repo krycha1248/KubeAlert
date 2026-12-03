@@ -227,3 +227,31 @@ variable "oauth_portal_title" {
   default     = "KubeAlert"
 }
 
+#
+# Rsyslog Configuration
+#
+
+variable "rsyslog_image_name" {
+  description = "Docker image repository name for rsyslog"
+  type        = string
+  default     = "rsyslog/rsyslog"
+}
+
+variable "rsyslog_image_tag" {
+  description = "Docker image tag for rsyslog"
+  type        = string
+  default     = "latest"
+}
+
+variable "rsyslog_persistence_enabled" {
+  description = "Whether to persist rsyslog logs on a PersistentVolumeClaim"
+  type        = bool
+  default     = true
+}
+
+variable "rsyslog_storage_size" {
+  description = "PersistentVolumeClaim size for rsyslog log storage"
+  type        = string
+  default     = "5Gi"
+}
+
