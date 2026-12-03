@@ -327,3 +327,16 @@ module "oauth_proxy" {
   portal_title              = var.oauth_portal_title
   extra_labels              = var.extra_labels
 }
+
+module "rsyslog" {
+  source = "../rsyslog"
+
+  namespace           = kubernetes_namespace_v1.this.metadata[0].name
+  create_namespace    = false
+  app_name            = "${var.app_name}-rsyslog"
+  image_name          = var.rsyslog_image_name
+  image_tag           = var.rsyslog_image_tag
+  persistence_enabled = var.rsyslog_persistence_enabled
+  storage_size        = var.rsyslog_storage_size
+  extra_labels        = var.extra_labels
+}

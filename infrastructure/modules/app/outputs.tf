@@ -17,3 +17,18 @@ output "service_port" {
   description = "Port of the Kubernetes service"
   value       = var.service_port
 }
+
+output "rsyslog_service_name" {
+  description = "Name of the rsyslog Kubernetes service"
+  value       = module.rsyslog.service_name
+}
+
+output "rsyslog_service_fqdn" {
+  description = "In-cluster FQDN of the rsyslog service"
+  value       = module.rsyslog.service_fqdn
+}
+
+output "rsyslog_service_port" {
+  description = "Port of the rsyslog Kubernetes service"
+  value       = module.rsyslog.service_port
+}
