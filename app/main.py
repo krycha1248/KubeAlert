@@ -21,7 +21,7 @@ from typing import Dict, Any
 from config import Config
 from k8s_client import K8sClient
 from analyzer import PodAnalyzer
-from notifier import EmailNotifier
+from notifier import EmailNotifier, SyslogNotifier
 from store import ContainerStore
 
 logging.basicConfig(
@@ -45,6 +45,7 @@ app_state: Dict[str, Any] = {
     "watcher_errors": 0,
     "alerts_dispatched": 0,
     "smtp_configured": Config.is_smtp_configured(),
+    "rsyslog_configured": Config.is_rsyslog_configured(),
     "last_seen_resource_version": None,
 }
 
@@ -137,7 +138,12 @@ class AppHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not Found", "path": self.path})
 
 
-def pod_watcher_loop(k8s: K8sClient, analyzer: PodAnalyzer, notifier: EmailNotifier):
+def pod_watcher_loop(
+    k8s: K8sClient,
+    analyzer: PodAnalyzer,
+    notifier: EmailNotifier,
+    syslog_notifier: SyslogNotifier,
+):
     """Background worker that continuously watches Kubernetes Pods and dispatches alerts."""
     logger.info("Initializing Kubernetes Pod Watcher thread...")
 
@@ -173,6 +179,7 @@ def pod_watcher_loop(k8s: K8sClient, analyzer: PodAnalyzer, notifier: EmailNotif
                     if Config.INCLUDE_LOGS and not issue.container_name.startswith("["):
                         logs = k8s.get_pod_logs(issue.namespace, issue.pod_name, issue.container_name, Config.MAX_LOG_LINES)
                     notifier.send_alert(issue, logs)
+                    syslog_notifier.send_alert(issue, logs)
                     app_state["alerts_dispatched"] += 1
 
             # 3. Stream Pod updates in real-time via Watch API
@@ -196,6 +203,7 @@ def pod_watcher_loop(k8s: K8sClient, analyzer: PodAnalyzer, notifier: EmailNotif
                         if Config.INCLUDE_LOGS and not issue.container_name.startswith("["):
                             logs = k8s.get_pod_logs(issue.namespace, issue.pod_name, issue.container_name, Config.MAX_LOG_LINES)
                         notifier.send_alert(issue, logs)
+                        syslog_notifier.send_alert(issue, logs)
                         app_state["alerts_dispatched"] += 1
                 elif event_type == "DELETED":
                     container_store.remove_pod(pod)
@@ -217,16 +225,22 @@ def main():
     k8s = K8sClient()
     analyzer = PodAnalyzer()
     notifier = EmailNotifier()
+    syslog_notifier = SyslogNotifier()
 
     if notifier.is_configured():
         logger.info("SMTP configured: Host %s:%d, Destination: %s", Config.SMTP_HOST, Config.SMTP_PORT, Config.ALERT_TO_EMAIL)
     else:
         logger.warning("SMTP is NOT fully configured (missing SMTP_HOST or ALERT_TO_EMAIL). Alerts will be logged to stdout.")
 
+    if syslog_notifier.is_configured():
+        logger.info("Rsyslog configured: %s://%s:%d (tag=%s)", syslog_notifier.protocol, syslog_notifier.host, syslog_notifier.port, syslog_notifier.tag)
+    else:
+        logger.info("Rsyslog is not configured (RSYSLOG_HOST not set). Syslog forwarding disabled.")
+
     # Start watcher in background daemon thread
     watcher_thread = threading.Thread(
         target=pod_watcher_loop,
-        args=(k8s, analyzer, notifier),
+        args=(k8s, analyzer, notifier, syslog_notifier),
         name="k8s-pod-watcher",
         daemon=True
     )
