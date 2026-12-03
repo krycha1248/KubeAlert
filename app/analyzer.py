@@ -90,6 +90,14 @@ class PodAnalyzer:
         if not Config.should_monitor_namespace(namespace):
             return []
 
+        if metadata.get("deletionTimestamp"):
+            logger.debug(
+                "Skipping pod %s/%s - deletionTimestamp is set (pod is terminating).",
+                namespace,
+                pod_name,
+            )
+            return []
+
         status = pod.get("status", {})
         phase = status.get("phase", "Unknown")
 

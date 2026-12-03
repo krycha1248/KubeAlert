@@ -940,7 +940,10 @@
           let badgeClass = 'badge-waiting';
           let displayReason = c.reason || c.state;
 
-          if (c.state === 'running') {
+          if (c.pod_phase === 'Terminating') {
+            badgeClass = 'badge-terminated';
+            displayReason = 'Terminating';
+          } else if (c.state === 'running') {
             badgeClass = 'badge-running';
             displayReason = 'Running';
           } else if (c.unhealthy) {
