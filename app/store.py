@@ -82,7 +82,9 @@ class ContainerStore:
 
         status = pod.get("status", {})
         spec = pod.get("spec", {})
-        phase = status.get("phase", "Unknown")
+        is_terminating = bool(metadata.get("deletionTimestamp"))
+        raw_phase = status.get("phase", "Unknown")
+        phase = "Terminating" if is_terminating else raw_phase
         pod_ip = status.get("podIP")
         node_name = spec.get("nodeName")
         created_at = metadata.get("creationTimestamp")
@@ -110,9 +112,9 @@ class ContainerStore:
                     "is_init": False,
                     "ready": False,
                     "restart_count": 0,
-                    "state": "waiting",
-                    "reason": "Pending",
-                    "message": "Pod container status is pending initialization.",
+                    "state": "terminated" if is_terminating else "waiting",
+                    "reason": "Terminating" if is_terminating else "Pending",
+                    "message": "Pod is terminating." if is_terminating else "Pod container status is pending initialization.",
                     "exit_code": None,
                     "started_at": None,
                     "finished_at": None,
@@ -120,14 +122,14 @@ class ContainerStore:
                     "pod_ip": pod_ip,
                     "node_name": node_name,
                     "created_at": created_at,
-                    "unhealthy": phase in ("Failed", "Unknown"),
+                    "unhealthy": False if is_terminating else raw_phase in ("Failed", "Unknown"),
                 })
         else:
             for cs, is_init in raw_statuses:
                 c_name = cs.get("name", "unknown")
                 spec_ref = spec_init_containers.get(c_name) if is_init else spec_containers.get(c_name)
                 image = cs.get("image") or (spec_ref.get("image") if spec_ref else "")
-                ready = bool(cs.get("ready", False))
+                ready = False if is_terminating else bool(cs.get("ready", False))
                 restart_count = int(cs.get("restartCount", 0))
 
                 state_dict = cs.get("state", {})
@@ -142,15 +144,15 @@ class ContainerStore:
 
                 if "running" in state_dict:
                     state_name = "running"
-                    reason = "Running"
+                    reason = "Terminating" if is_terminating else "Running"
                     started_at = state_dict["running"].get("startedAt")
                 elif "waiting" in state_dict:
                     state_name = "waiting"
-                    reason = state_dict["waiting"].get("reason", "Waiting")
+                    reason = "Terminating" if is_terminating else state_dict["waiting"].get("reason", "Waiting")
                     message = state_dict["waiting"].get("message", "")
                 elif "terminated" in state_dict:
                     state_name = "terminated"
-                    reason = state_dict["terminated"].get("reason", "Terminated")
+                    reason = "Terminating" if is_terminating else state_dict["terminated"].get("reason", "Terminated")
                     message = state_dict["terminated"].get("message", "")
                     exit_code = state_dict["terminated"].get("exitCode")
                     started_at = state_dict["terminated"].get("startedAt")
@@ -164,18 +166,19 @@ class ContainerStore:
                     if not message and last_term.get("message"):
                         message = f"Previous termination: {last_term.get('message')}"
 
-                # Determine health
+                # Determine health (pods intentionally terminating are not unhealthy)
                 is_unhealthy = False
-                if reason in CRITICAL_WAITING_REASONS:
-                    is_unhealthy = True
-                elif reason in CRITICAL_TERMINATED_REASONS:
-                    is_unhealthy = True
-                elif state_name == "terminated" and exit_code is not None and exit_code != 0:
-                    is_unhealthy = True
-                elif phase in ("Failed", "Unknown"):
-                    is_unhealthy = True
-                elif not ready and restart_count > 0:
-                    is_unhealthy = True
+                if not is_terminating:
+                    if reason in CRITICAL_WAITING_REASONS:
+                        is_unhealthy = True
+                    elif reason in CRITICAL_TERMINATED_REASONS:
+                        is_unhealthy = True
+                    elif state_name == "terminated" and exit_code is not None and exit_code != 0:
+                        is_unhealthy = True
+                    elif raw_phase in ("Failed", "Unknown"):
+                        is_unhealthy = True
+                    elif not ready and restart_count > 0:
+                        is_unhealthy = True
 
                 containers.append({
                     "namespace": namespace,
