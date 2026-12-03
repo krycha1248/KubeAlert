@@ -32,8 +32,14 @@ locals {
     <<-EOT
       template(name="RemoteLogs" type="string" string="${var.log_storage_path}/%HOSTNAME%/%PROGRAMNAME%.log")
 
-      *.* action(type="omfile" dynaFile="RemoteLogs" createDirs="on")
+      *.* action(type="omfile" dynaFile="RemoteLogs" createDirs="on" dirCreateMode="0755" fileCreateMode="0644")
     EOT
+    ,
+    var.log_to_stdout ? <<-EOT
+      module(load="omstdout")
+      *.* action(type="omstdout")
+    EOT
+    : ""
   ]))
 
   rsyslog_conf = var.custom_rsyslog_conf != "" ? var.custom_rsyslog_conf : local.default_rsyslog_conf
@@ -114,6 +120,10 @@ resource "kubernetes_deployment_v1" "this" {
       }
 
       spec {
+        security_context {
+          fs_group = var.fs_group
+        }
+
         dynamic "image_pull_secrets" {
           for_each = var.image_pull_secrets
           content {

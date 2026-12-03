@@ -28,6 +28,12 @@ variable "image_tag" {
   default     = "latest"
 }
 
+variable "fs_group" {
+  description = "GID applied by Kubernetes securityContext.fsGroup for writable PVC access"
+  type        = number
+  default     = 2000
+}
+
 variable "image_pull_policy" {
   description = "Kubernetes image pull policy"
   type        = string
@@ -66,6 +72,12 @@ variable "enable_udp" {
 
 variable "enable_tcp" {
   description = "Whether to enable syslog reception over TCP (imtcp)"
+  type        = bool
+  default     = true
+}
+
+variable "log_to_stdout" {
+  description = "Whether to also write received logs to container stdout (visible in kubectl logs)"
   type        = bool
   default     = true
 }
