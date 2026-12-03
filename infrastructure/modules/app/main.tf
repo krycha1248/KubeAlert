@@ -190,6 +190,21 @@ resource "kubernetes_deployment_v1" "this" {
             value = tostring(var.include_logs)
           }
 
+          env {
+            name  = "RSYSLOG_HOST"
+            value = module.rsyslog.service_fqdn
+          }
+
+          env {
+            name  = "RSYSLOG_PORT"
+            value = tostring(module.rsyslog.service_port)
+          }
+
+          env {
+            name  = "RSYSLOG_PROTOCOL"
+            value = "tcp"
+          }
+
           dynamic "env" {
             for_each = var.env_vars
             content {

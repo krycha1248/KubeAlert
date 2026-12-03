@@ -1,11 +1,14 @@
 """
 Notifier module for KubeAlert.
-Constructs and dispatches HTML and plain-text email alerts via SMTP.
+Constructs and dispatches HTML and plain-text email alerts via SMTP,
+and forwards alert events as structured syslog messages to rsyslog.
 """
 
 import html
+import json
 import logging
 import smtplib
+import socket
 from datetime import datetime, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -180,3 +183,85 @@ class EmailNotifier:
 </body>
 </html>
 """
+
+
+class SyslogNotifier:
+    """Forwards pod alert events as structured RFC 3164 syslog messages to rsyslog."""
+
+    FACILITY_LOCAL0 = 16
+    SEVERITY_ERR = 3
+    SEVERITY_WARNING = 4
+
+    def __init__(self):
+        self.host = Config.RSYSLOG_HOST
+        self.port = Config.RSYSLOG_PORT
+        self.protocol = Config.RSYSLOG_PROTOCOL if Config.RSYSLOG_PROTOCOL in ("tcp", "udp") else "tcp"
+        self.tag = Config.RSYSLOG_TAG or "kubealert"
+        self.hostname = socket.gethostname()
+
+    def is_configured(self) -> bool:
+        return bool(self.host)
+
+    def send_alert(self, issue: PodIssue, logs: Optional[str] = None):
+        """Sends an alert event to rsyslog if configured."""
+        if not self.is_configured():
+            return
+
+        message = self._build_syslog_message(issue, logs)
+
+        try:
+            if self.protocol == "udp":
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    sock.settimeout(5)
+                    sock.sendto(message.encode("utf-8"), (self.host, self.port))
+            else:
+                with socket.create_connection((self.host, self.port), timeout=5) as sock:
+                    sock.sendall((message + "\n").encode("utf-8"))
+
+            logger.info(
+                "Alert event logged to rsyslog (%s://%s:%d) for %s/%s (%s).",
+                self.protocol,
+                self.host,
+                self.port,
+                issue.namespace,
+                issue.pod_name,
+                issue.reason,
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to send alert event to rsyslog (%s://%s:%d): %s",
+                self.protocol,
+                self.host,
+                self.port,
+                exc,
+            )
+
+    def _build_syslog_message(self, issue: PodIssue, logs: Optional[str] = None) -> str:
+        severity = (
+            self.SEVERITY_ERR
+            if issue.reason in ("OOMKilled", "CrashLoopBackOff", "Error", "ContainerCannotRun")
+            else self.SEVERITY_WARNING
+        )
+        priority = self.FACILITY_LOCAL0 * 8 + severity
+
+        now = datetime.now(timezone.utc)
+        timestamp = f"{now.strftime('%b')} {now.day:2d} {now.strftime('%H:%M:%S')}"
+        detected_iso = datetime.fromtimestamp(issue.detected_at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        payload = {
+            "event": "pod_issue",
+            "reason": issue.reason,
+            "namespace": issue.namespace,
+            "pod": issue.pod_name,
+            "container": issue.container_name,
+            "phase": issue.phase,
+            "restart_count": issue.restart_count,
+            "exit_code": issue.exit_code,
+            "detected_at": detected_iso,
+            "message": issue.message,
+        }
+        if logs:
+            payload["logs"] = logs
+
+        body = json.dumps(payload, ensure_ascii=False)
+        return f"<{priority}>{timestamp} {self.hostname} {self.tag}: {body}"

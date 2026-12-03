@@ -47,9 +47,19 @@ class Config:
     ALERT_FROM_EMAIL = os.environ.get("ALERT_FROM_EMAIL", "kubealert@wlodek.net").strip()
     ALERT_TO_EMAIL = os.environ.get("ALERT_TO_EMAIL", "").strip()
 
+    # Rsyslog Settings
+    RSYSLOG_HOST = os.environ.get("RSYSLOG_HOST", "").strip()
+    RSYSLOG_PORT = int(os.environ.get("RSYSLOG_PORT", "514"))
+    RSYSLOG_PROTOCOL = os.environ.get("RSYSLOG_PROTOCOL", "tcp").strip().lower()
+    RSYSLOG_TAG = os.environ.get("RSYSLOG_TAG", "kubealert").strip()
+
     @classmethod
     def is_smtp_configured(cls) -> bool:
         return bool(cls.SMTP_HOST and cls.ALERT_TO_EMAIL)
+
+    @classmethod
+    def is_rsyslog_configured(cls) -> bool:
+        return bool(cls.RSYSLOG_HOST)
 
     @classmethod
     def should_monitor_namespace(cls, namespace: str) -> bool:
